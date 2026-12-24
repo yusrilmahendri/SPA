@@ -1,0 +1,25 @@
+[Unit]
+Description=Sapa WhatsApp Linked Devices
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sapa-gateway
+Group=sapa-gateway
+WorkingDirectory=/opt/sapa/services/whatsapp-gateway
+EnvironmentFile=/etc/sapa/whatsapp-gateway.env
+Environment=HOME=/var/lib/sapa-gateway
+Environment=SESSION_DIR=/var/lib/sapa-gateway/profiles
+StateDirectory=sapa-gateway
+StateDirectoryMode=0700
+UMask=0077
+PrivateTmp=true
+ExecStart=/usr/bin/node dist/main.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
