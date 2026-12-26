@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
-use App\Models\Broadcast;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,7 +50,7 @@ class ProfileController extends Controller
         ]);
 
         $user = $request->user();
-        if ($user->admin() || Broadcast::whereUserId($user->id)->exists()) {
+        if ($user->super_admin || \DB::table('workspace_users')->whereUserId($user->id)->whereIn('role', ['owner', 'admin'])->exists() || \DB::table('broadcasts')->whereUserId($user->id)->exists()) {
             return back()->withErrors(['profile' => 'Akun admin atau pemilik broadcast harus dinonaktifkan oleh admin lain.']);
         }
 

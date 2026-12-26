@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 
 class ContactGroup extends Model
 {
+    use InWorkspace;
+
     protected $table = 'contact_groups';
 
     protected $guarded = ['id'];

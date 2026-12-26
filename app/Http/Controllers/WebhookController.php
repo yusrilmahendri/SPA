@@ -7,13 +7,17 @@ use App\Models\WebhookEvent;
 use App\Models\WhatsappAccount;
 use App\Services\Contact\StateSync;
 use App\Services\WhatsApp\ContactSync;
+use App\Tenancy\Tenant;
 use Illuminate\Http\Request;
 
 class WebhookController
 {
-    public function __invoke(Request $r, ?WhatsappAccount $account = null)
+    public function __invoke(Request $r, ?string $account = null)
     {
         $shared = $account === null;
+        if (! $shared) {
+            $account = WhatsappAccount::withoutGlobalScope('workspace')->findOrFail($account);
+        }
         abort_if($shared && config('sapa.provider') !== 'meta', 404);
         abort_if($account?->disconnected_at, 403);
         $verify = $shared ? config('meta.verify') : $account->verify;
@@ -31,9 +35,9 @@ class WebhookController
                 if ($field === 'account_update' && ($v['event'] ?? null) === 'PARTNER_REMOVED') {
                     $waba = data_get($v, 'waba_info.waba_id') ?? $entry['id'] ?? null;
                     if ($waba) {
-                        foreach (WhatsappAccount::whereWaba($waba)->where('coexistence', true)->whereNull('disconnected_at')->when($account, fn ($q) => $q->whereKey($account->id))->get() as $a) {
+                        foreach (WhatsappAccount::withoutGlobalScope('workspace')->whereWaba($waba)->where('coexistence', true)->whereNull('disconnected_at')->when($account, fn ($q) => $q->whereKey($account->id))->get() as $a) {
                             if (! isset($entry['time']) || $entry['time'] >= $a->onboarded_at?->timestamp) {
-                                ContactSync::disconnect($a);
+                                Tenant::run($a->workspace_id, fn () => ContactSync::disconnect($a));
                             }
                         }
                     }
@@ -44,37 +48,42 @@ class WebhookController
                 if (! $phone && $phone !== '0') {
                     continue;
                 }
-                $a = $account ?? WhatsappAccount::where('coexistence', true)->wherePhoneId($phone)->first();
+                $a = $account ?? WhatsappAccount::withoutGlobalScope('workspace')->where('coexistence', true)->wherePhoneId($phone)->first();
                 if (! $a || $a->disconnected_at || ($entry['id'] ?? null) !== $a->waba || $phone !== $a->phone_id) {
                     continue;
                 }
-                if ($field === 'smb_app_state_sync') {
-                    if (! empty($v['errors']) || ! is_array($v['state_sync'] ?? null)) {
-                        $a->update(['sync_status' => 'failed', 'sync_error' => 'Webhook Meta gagal ('.(int) data_get($v, 'errors.0.code').')']);
-                    } else {
-                        StateSync::enqueue($a, $v['state_sync']);
-                        if (! $v['state_sync']) {
-                            $a->update(['sync_status' => 'received', 'last_synced_at' => now()]);
-                        }
-                    }
-
-                    continue;
-                }
-                if (! in_array($field, ['', 'messages'], true)) {
-                    continue;
-                }
-                foreach (array_merge($v['statuses'] ?? [], $v['messages'] ?? []) as $p) {
-                    if (empty($p['id'])) {
-                        continue;
-                    }
-                    $event = WebhookEvent::firstOrCreate(['fingerprint' => hash('sha256', $a->id.'|'.$p['id'].'|'.($p['status'] ?? 'in'))], ['whatsapp_account_id' => $a->id, 'payload' => $p]);
-                    if (! $event->processed_at) {
-                        ProcessWhatsAppWebhookJob::dispatch($event->id);
-                    }
-                }
+                Tenant::run($a->workspace_id, fn () => $this->receive($a, $field, $v));
             }
         }
 
         return response('OK');
+    }
+
+    private function receive(WhatsappAccount $a, string $field, array $v): void
+    {
+        if ($field === 'smb_app_state_sync') {
+            if (! empty($v['errors']) || ! is_array($v['state_sync'] ?? null)) {
+                $a->update(['sync_status' => 'failed', 'sync_error' => 'Webhook Meta gagal ('.(int) data_get($v, 'errors.0.code').')']);
+            } else {
+                StateSync::enqueue($a, $v['state_sync']);
+                if (! $v['state_sync']) {
+                    $a->update(['sync_status' => 'received', 'last_synced_at' => now()]);
+                }
+            }
+
+            return;
+        }
+        if (! in_array($field, ['', 'messages'], true)) {
+            return;
+        }
+        foreach (array_merge($v['statuses'] ?? [], $v['messages'] ?? []) as $p) {
+            if (empty($p['id'])) {
+                continue;
+            }
+            $event = WebhookEvent::firstOrCreate(['fingerprint' => hash('sha256', $a->id.'|'.$p['id'].'|'.($p['status'] ?? 'in'))], ['whatsapp_account_id' => $a->id, 'payload' => $p]);
+            if (! $event->processed_at) {
+                ProcessWhatsAppWebhookJob::dispatch($event->id);
+            }
+        }
     }
 }

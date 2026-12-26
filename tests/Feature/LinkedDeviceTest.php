@@ -5,9 +5,9 @@ namespace Tests\Feature;
 use App\Models\Broadcast;
 use App\Models\Contact;
 use App\Models\LinkedDevice;
-use App\Models\Role;
 use App\Models\User;
 use App\Models\WhatsappAccount;
+use App\Tenancy\Tenant;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use OpenSpout\Reader\XLSX\Reader;
@@ -47,11 +47,11 @@ class LinkedDeviceTest extends TestCase
         $this->get('/accounts')->assertDontSee($this->secret)->assertDontSee($this->device->session_id)
             ->assertInertia(fn ($p) => $p->has('devices', 1)->has('accounts', 0));
         $u = User::factory()->create();
-        $u->roles()->attach(Role::whereName('admin')->first());
+        \DB::table('workspace_users')->updateOrInsert(['workspace_id' => Tenant::id(), 'user_id' => $u->id], ['role' => 'admin']);
         $this->actingAs($u)->getJson("$this->base/qr")->assertNotFound();
         $this->postJson("$this->base/disconnect")->assertNotFound();
         $this->get('/accounts')->assertInertia(fn ($p) => $p->has('devices', 0));
-        $u->roles()->sync([Role::whereName('operator')->first()->id]);
+        \DB::table('workspace_users')->updateOrInsert(['workspace_id' => Tenant::id(), 'user_id' => $u->id], ['role' => 'operator']);
         $this->postJson('/linked-devices', ['name' => 'No'])->assertForbidden();
         Http::assertNothingSent();
     }
@@ -118,6 +118,6 @@ class LinkedDeviceTest extends TestCase
         $this->post('/contacts/compose', compact('ids'))->assertRedirect('/compose/'.Broadcast::sole()->id);
         $this->assertNull(Broadcast::sole()->whatsapp_account_id);
         $this->travel(11)->minutes();
-        $this->postJson("$this->base/contacts/save",['selections' => $selection])->assertUnprocessable();
+        $this->postJson("$this->base/contacts/save", ['selections' => $selection])->assertUnprocessable();
     }
 }

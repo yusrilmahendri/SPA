@@ -6,9 +6,9 @@ use App\Jobs\ProcessBroadcastJob;
 use App\Models\Broadcast;
 use App\Models\Contact;
 use App\Models\MessageTemplate;
-use App\Models\Role;
 use App\Models\User;
 use App\Models\WhatsappAccount;
+use App\Tenancy\Tenant;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -165,7 +165,7 @@ class CoexistenceTest extends TestCase
     public function test_connection_management_is_admin_only(): void
     {
         $u = User::factory()->create();
-        $u->roles()->attach(Role::whereName('operator')->first());
+        \DB::table('workspace_users')->updateOrInsert(['workspace_id' => Tenant::id(), 'user_id' => $u->id], ['role' => 'operator']);
         $this->actingAs($u);
         foreach (['signup', $this->sender->id.'/contacts', $this->sender->id.'/disconnect'] as $path) {
             $this->post('/accounts/'.$path)->assertForbidden();

@@ -12,7 +12,7 @@ function disconnect(id: number) {
         router.post("/accounts/" + id + "/disconnect");
 }
 import Layout from "@/Layouts/AuthenticatedLayout.vue";
-import { router } from "@inertiajs/vue3";
+import { router, usePage } from "@inertiajs/vue3";
 import { ref } from "vue";
 const props = defineProps<{
     devices: InstanceType<typeof LinkedDevices>["$props"]["devices"];
@@ -27,8 +27,10 @@ const props = defineProps<{
     users: any[];
 }>();
 const deletion = ref<InstanceType<typeof RemovalDialog>>();
+const workspaceName = ref("");
+const internal = usePage().props.internalGateway;
 const linked = ref(
-    location.pathname === "/accounts" && location.hash !== "#meta",
+    internal && location.pathname === "/accounts" && location.hash !== "#meta",
 );
 const settings = ref({ ...props.settings });
 const path = location.pathname,
@@ -40,7 +42,7 @@ function edit(item?: any) {
         version: "v23.0",
         mps: 5,
         ...item,
-        role: item?.roles?.[0]?.name || "operator",
+        role: item?.role || "operator",
     };
 }
 function save() {
@@ -59,24 +61,46 @@ const origin = location.origin;
             @removed="form = null"
         />
         <div v-if="path === '/accounts'" class="flex flex-wrap gap-2">
-            <button :class="linked ? 'btn' : 'alt'" @click="linked = true">
+            <button
+                v-if="internal"
+                :class="linked ? 'btn' : 'alt'"
+                @click="linked = true"
+            >
                 Perangkat tertaut</button
-            ><button :class="linked ? 'alt' : 'btn'" @click="linked = false">
+            ><button
+                v-if="internal"
+                :class="linked ? 'alt' : 'btn'"
+                @click="linked = false"
+            >
                 Meta Cloud API · Resmi
             </button>
         </div>
         <LinkedDevices
             v-if="path === '/accounts'"
-            v-show="linked"
+            v-show="linked && internal"
             :devices="devices"
         />
         <div v-if="path === '/settings'" class="panel">
+            <form
+                v-if="$page.props.membership === 'owner'"
+                class="mb-6 max-w-sm border-b pb-4"
+                @submit.prevent="
+                    router.post('/workspaces', { name: workspaceName })
+                "
+            >
+                <label
+                    >Workspace baru<input
+                        required
+                        maxlength="50"
+                        v-model="workspaceName" /></label
+                ><button class="alt">Buat workspace</button>
+            </form>
             <h2>Lingkungan aplikasi</h2>
             <p>
                 Provider mengikuti akun pengirim · Zona jadwal Asia/Jakarta ·
                 Penyimpanan UTC
             </p>
-            <p>
+            <p v-if="internal">
                 Linked Devices mendukung teks melalui sesi QR. Meta Cloud API
                 memerlukan template yang disetujui. WA_TEST_NUMBERS wajib untuk
                 uji Meta dan opsional untuk membatasi uji Linked Devices.
@@ -103,14 +127,16 @@ const origin = location.origin;
                 Tambah {{ isUsers ? "pengguna" : "akun" }}
             </button>
             <form v-if="form" class="panel gridform" @submit.prevent="save">
-                <label>Nama<input v-model="form.name" required /></label>
+                <label v-if="!isUsers || !form.id"
+                    >Nama<input v-model="form.name" required
+                /></label>
                 <template v-if="isUsers"
                     ><label
                         ><input type="checkbox" v-model="form.enabled" />
                         Pengguna aktif</label
-                    ><label
+                    ><label v-if="!form.id"
                         >Email<input type="email" v-model="form.email" /></label
-                    ><label
+                    ><label v-if="!form.id"
                         >Password<input
                             type="password"
                             autocomplete="new-password"
@@ -118,7 +144,9 @@ const origin = location.origin;
                     ><label
                         >Role<select v-model="form.role">
                             <option>operator</option>
-                            <option>admin</option>
+                            <option v-if="$page.props.membership === 'owner'">
+                                admin
+                            </option>
                         </select></label
                     ></template
                 >
@@ -154,7 +182,7 @@ const origin = location.origin;
             <section v-for="a in isUsers ? users : accounts" class="panel line">
                 <div>
                     <strong>{{ a.name }}</strong>
-                    <p v-if="isUsers">{{ a.email }} · {{ a.roles[0]?.name }}</p>
+                    <p v-if="isUsers">{{ a.email }} · {{ a.role }}</p>
                     <div v-else>
                         {{ a.phone }} ·
                         {{
@@ -176,11 +204,7 @@ const origin = location.origin;
                 <div class="flex flex-wrap gap-2">
                     <button
                         class="alt"
-                        v-if="
-                            isUsers
-                                ? a.id !== $page.props.auth.user.id
-                                : !a.coexistence
-                        "
+                        v-if="isUsers ? a.manageable : !a.coexistence"
                         @click="edit(a)"
                     >
                         {{

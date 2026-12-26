@@ -60,8 +60,8 @@ class StateSync
             $name = mb_substr($name, 0, 120);
             if (! $remove) {
                 // Only update sync metadata on conflicts. Never grant consent or overwrite manual fields.
-                Contact::upsert([['phone' => $phone, 'name' => $name ?: $phone, 'consent' => false, 'status' => 'active',
-                    'origin' => $origin, 'synced_at' => now()]], ['phone'], ['synced_at']);
+                Contact::syncRows([['phone' => $phone, 'name' => $name ?: $phone, 'consent' => false, 'status' => 'active',
+                    'origin' => $origin, 'synced_at' => now()]]);
             }
             $c = Contact::withTrashed()->wherePhone($phone)->lockForUpdate()->first();
             DB::table('whatsapp_contact_links')->updateOrInsert($key, ['event_time' => (int) $stamp, 'removed' => $remove,

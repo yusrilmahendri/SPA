@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Tenancy\Tenant;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -43,6 +44,9 @@ class AdminSeeder extends Seeder
             }
 
             $user->save();
+            if (! DB::table('workspace_users')->whereUserId($user->id)->exists()) {
+                Tenant::create($user, $user->name, true);
+            }
             $user->roles()->syncWithoutDetaching([$role->id]);
         });
     }

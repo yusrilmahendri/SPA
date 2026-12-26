@@ -6,6 +6,7 @@ use App\Models\Broadcast;
 use App\Models\BroadcastRecipient as Recipient;
 use App\Models\Contact;
 use App\Models\ContactGroup;
+use App\Tenancy\Quota;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -21,7 +22,7 @@ class ReportController
         $stats = ['Kontak' => Contact::listed()->count(), 'Grup' => ContactGroup::count(), 'Broadcast' => Broadcast::visible()->count(), 'Terjadwal' => Broadcast::visible()->whereStatus('scheduled')->count(), 'Antrean' => ($counts['pending'] ?? 0) + ($counts['processing'] ?? 0), 'Terkirim' => $sent, 'Diterima' => $delivered, 'Dibaca' => $read, 'Gagal' => $counts['failed'] ?? 0, 'Delivery rate' => round(100 * $delivered / max(1, $sent), 1).'%', 'Read rate' => round(100 * $read / max(1, $delivered), 1).'%', 'Diterima API' => $counts['accepted'] ?? 0];
         $expr = \DB::getDriverName() === 'mysql' ? 'date(date_add(sent_at, interval 7 hour))' : "date(sent_at,'+7 hours')";
 
-        return inertia('Dashboard', ['stats' => $stats, 'daily' => $q->where('sent_at', '>=', now()->subYear())->selectRaw("$expr as day,count(*) as total")->groupBy('day')->pluck('total', 'day'), 'recent' => Broadcast::visible()->latest('updated_at')->limit(6)->get()]);
+        return inertia('Dashboard', ['usage' => Quota::summary(), 'stats' => $stats, 'daily' => $q->where('sent_at', '>=', now()->subYear())->selectRaw("$expr as day,count(*) as total")->groupBy('day')->pluck('total', 'day'), 'recent' => Broadcast::visible()->latest('updated_at')->limit(6)->get()]);
     }
 
     public function index(Request $r)

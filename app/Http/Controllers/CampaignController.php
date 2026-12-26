@@ -16,6 +16,8 @@ use App\Models\WhatsappAccount;
 use App\Services\Broadcast\CampaignMedia;
 use App\Services\Broadcast\Composer;
 use App\Services\Broadcast\Senders;
+use App\Tenancy\Quota;
+use App\Tenancy\Tenant;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -114,7 +116,7 @@ class CampaignController
                 [$rows,$preview] = $composer->prepare($d, $file);
                 if ($action === 'preview') {
                     if (isset($d['linked_sender'])) {
-                        Cache::put('wa-send:'.auth()->id().':'.$preview['confirmation'], $preview['digest'], now()->addMinutes(5));
+                        Cache::put('wa-send:'.Tenant::id().':'.auth()->id().':'.$preview['confirmation'], $preview['digest'], now()->addMinutes(5));
                     }
 
                     return response()->json($preview);
@@ -126,7 +128,7 @@ class CampaignController
                     if (count($rows) !== 1) {
                         Composer::invalid('Pilih tepat satu nomor uji.');
                     }
-                    $key = 'wa-test:'.auth()->id().':'.($action === 'test_preview' ? $preview['confirmation'] : ($d['confirmation'] ?? ''));
+                    $key = 'wa-test:'.Tenant::id().':'.auth()->id().':'.($action === 'test_preview' ? $preview['confirmation'] : ($d['confirmation'] ?? ''));
                     if ($action === 'test_preview') {
                         Cache::put($key, $preview['digest'], now()->addMinutes(5));
 
@@ -136,7 +138,7 @@ class CampaignController
                         Composer::invalid('Konfirmasi ulang pengiriman uji untuk nomor dan pesan ini.');
                     }
                 }
-                if (isset($d['linked_sender']) && $action !== 'test' && Cache::get('wa-send:'.auth()->id().':'.($d['confirmation'] ?? '')) !== $preview['digest']) {
+                if (isset($d['linked_sender']) && $action !== 'test' && Cache::get('wa-send:'.Tenant::id().':'.auth()->id().':'.($d['confirmation'] ?? '')) !== $preview['digest']) {
                     Composer::invalid('Konfirmasi ulang pratinjau Linked Devices.');
                 }
                 if ($preview['digest'] !== ($d['digest'] ?? null)) {
@@ -182,11 +184,14 @@ class CampaignController
             ])->save();
             $media->save($b, $file);
             if ($action !== 'draft') {
+                if (! $when) {
+                    Quota::check('messages', count($rows));
+                }
                 foreach (array_chunk($rows, 300) as $chunk) {
                     BroadcastRecipient::insert(array_map(function ($row) use ($b) {
                         $row['payload'] = json_encode($row['payload'], JSON_THROW_ON_ERROR);
 
-                        return $row + ['broadcast_id' => $b->id, 'created_at' => now(), 'updated_at' => now()];
+                        return ['workspace_id' => $b->workspace_id] + $row + ['broadcast_id' => $b->id, 'created_at' => now(), 'updated_at' => now()];
                     }, $chunk));
                 }
                 if (! $when) {

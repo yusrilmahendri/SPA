@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\WhatsappAccount;
 use App\Services\WhatsApp\MetaWhatsAppProvider;
 use App\Services\WhatsApp\MockWhatsAppProvider;
+use App\Tenancy\Tenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -16,9 +17,19 @@ class SyncWhatsAppContacts implements ShouldQueue
 
     public int $timeout = 55;
 
-    public function __construct(public int $accountId) {}
+    public int $workspaceId;
+
+    public function __construct(public int $accountId)
+    {
+        $this->workspaceId = Tenant::id();
+    }
 
     public function handle(): void
+    {
+        Tenant::run($this->workspaceId, fn () => $this->processInWorkspace());
+    }
+
+    private function processInWorkspace(): void
     {
         $q = WhatsappAccount::whereKey($this->accountId)->where('connected', true)->whereNull('disconnected_at');
         if (! (clone $q)->where('sync_status', 'queued')->update(['sync_status' => 'requesting', 'sync_requested_at' => now()])) {
@@ -48,6 +59,11 @@ class SyncWhatsAppContacts implements ShouldQueue
     }
 
     public function failed(?\Throwable $e): void
+    {
+        Tenant::run($this->workspaceId, fn () => $this->failInWorkspace($e));
+    }
+
+    private function failInWorkspace(?\Throwable $e): void
     {
         $this->error('Worker sinkronisasi gagal. Periksa antrean.');
     }

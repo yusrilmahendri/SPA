@@ -5,6 +5,7 @@ namespace App\Services\Contact;
 use App\Models\Contact;
 use App\Models\ContactConsent;
 use App\Models\Suppression;
+use App\Tenancy\Tenant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -39,7 +40,7 @@ class Directory
         if (isset($data['consent_at']) && $data['consent_at'] instanceof \DateTimeInterface) {
             $data['consent_at'] = $data['consent_at']->format('Y-m-d H:i:s');
         }
-        $d = Validator::make($data, ['name' => 'required|string|max:120', 'phone' => ['required', Rule::unique('contacts')->ignore($contact)], 'email' => 'nullable|email|max:200', 'company' => 'nullable|string|max:200', 'city' => 'nullable|string|max:100', 'notes' => 'nullable|string|max:5000', 'status' => 'required|in:active,inactive,unsubscribe', 'consent' => 'required|boolean', 'source' => 'nullable|required_if:consent,1,true|string|max:200', 'consent_at' => 'nullable|required_if:consent,1,true|date|before_or_equal:now', 'custom' => 'nullable|array|max:30', 'custom.*' => 'required|string|max:200', 'groups' => 'array', 'groups.*' => 'exists:contact_groups,id'])->validate();
+        $d = Validator::make($data, ['name' => 'required|string|max:120', 'phone' => ['required', Rule::unique('contacts')->where('workspace_id', Tenant::id())->ignore($contact)], 'email' => 'nullable|email|max:200', 'company' => 'nullable|string|max:200', 'city' => 'nullable|string|max:100', 'notes' => 'nullable|string|max:5000', 'status' => 'required|in:active,inactive,unsubscribe', 'consent' => 'required|boolean', 'source' => 'nullable|required_if:consent,1,true|string|max:200', 'consent_at' => 'nullable|required_if:consent,1,true|date|before_or_equal:now', 'custom' => 'nullable|array|max:30', 'custom.*' => 'required|string|max:200', 'groups' => 'array', 'groups.*' => ['integer', Rule::exists('contact_groups', 'id')->where('workspace_id', Tenant::id())]])->validate();
         if (($d['consent'] ?? false) && (! filled($d['source'] ?? null) || ! filled($d['consent_at'] ?? null))) {
             throw ValidationException::withMessages(['consent' => 'Lengkapi bukti izin']);
         }

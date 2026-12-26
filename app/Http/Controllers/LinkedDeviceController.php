@@ -94,7 +94,7 @@ class LinkedDeviceController
         $rows = array_diff_key($rows, array_flip($blocked));
         // Unique phone constraint resolves concurrent imports without changing consent or manual data.
         foreach (array_chunk(array_values($rows), 250) as $chunk) {
-            Contact::upsert($chunk, ['phone'], ['synced_at']);
+            Contact::syncRows($chunk);
         }
         $ids = Contact::listed()->whereIn('phone', array_keys($rows))->where('status', '!=', 'unsubscribe')->pluck('id');
 

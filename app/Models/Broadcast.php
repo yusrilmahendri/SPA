@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Broadcast extends Model
 {
+    use InWorkspace;
     use SoftDeletes;
 
     public const FINISHED = ['completed', 'completed_with_errors', 'failed', 'cancelled'];

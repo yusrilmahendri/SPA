@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Broadcast;
 use App\Models\BroadcastRecipient as Recipient;
 use App\Services\Broadcast\Progress;
+use App\Tenancy\Tenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -16,9 +17,19 @@ class ProcessBroadcastJob implements ShouldQueue
 
     public int $timeout = 60;
 
-    public function __construct(public int $id) {}
+    public int $workspaceId;
+
+    public function __construct(public int $id)
+    {
+        $this->workspaceId = Tenant::id();
+    }
 
     public function handle(): void
+    {
+        Tenant::run($this->workspaceId, fn () => $this->processInWorkspace());
+    }
+
+    private function processInWorkspace(): void
     {
         if (! Broadcast::whereKey($this->id)->whereStatus('queued')->update(['status' => 'processing', 'started_at' => DB::raw('coalesce(started_at,CURRENT_TIMESTAMP)')])) {
             return;
@@ -32,6 +43,11 @@ class ProcessBroadcastJob implements ShouldQueue
     }
 
     public function failed(?\Throwable $e): void
+    {
+        Tenant::run($this->workspaceId, fn () => $this->failInWorkspace($e));
+    }
+
+    private function failInWorkspace(?\Throwable $e): void
     {
         Broadcast::whereKey($this->id)->whereStatus('processing')->update(['status' => 'failed', 'finished_at' => now()]);
     }

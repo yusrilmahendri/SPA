@@ -8,6 +8,8 @@ use App\Models\BroadcastRecipient as Recipient;
 use App\Models\Setting;
 use App\Services\Broadcast\Progress;
 use App\Services\WhatsApp\LinkedDevicesWhatsAppProvider;
+use App\Tenancy\Quota;
+use App\Tenancy\Tenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -19,11 +21,21 @@ class SendWhatsAppMessageJob implements ShouldQueue
 
     public int $timeout = 60;
 
-    public function __construct(public int $id) {}
+    public int $workspaceId;
+
+    public function __construct(public int $id)
+    {
+        $this->workspaceId = Tenant::id();
+    }
 
     public int $tries = 0;
 
     public function handle(WhatsAppProviderInterface $provider): void
+    {
+        Tenant::run($this->workspaceId, fn () => $this->processInWorkspace($provider));
+    }
+
+    private function processInWorkspace(WhatsAppProviderInterface $provider): void
     {
         $row = Recipient::findOrFail($this->id);
         $b = $row->broadcast;
@@ -37,6 +49,12 @@ class SendWhatsAppMessageJob implements ShouldQueue
             return;
         }
         $linked = $a->provider === 'linked';
+        $authorized = DB::table('workspace_users')->join('users', 'users.id', '=', 'user_id')->whereWorkspaceId($a->workspace_id)->whereUserId($b->user_id)->whereEnabled(true)->wherePlatformBlocked(false)->whereNotNull('email_verified_at')->whereIn('role', $linked ? ['owner', 'admin'] : ['owner', 'admin', 'operator'])->exists();
+        if (! $authorized || ($linked && (! Tenant::internal() || $a->owner_id !== $b->user_id))) {
+            Broadcast::whereKey($b->id)->whereStatus('processing')->update(['status' => 'paused']);
+
+            return;
+        }
         if ($linked) {
             $provider = app(LinkedDevicesWhatsAppProvider::class);
             $a->mps = 1;
@@ -84,6 +102,11 @@ class SendWhatsAppMessageJob implements ShouldQueue
 
                 return false;
             }
+            if (! $m->attempts && ! Quota::charge()) {
+                Broadcast::whereKey($b->id)->update(['status' => 'paused']);
+
+                return false;
+            }
             Progress::record($m, ['status' => 'processing', 'attempts' => $m->attempts + 1]);
 
             return true;
@@ -121,6 +144,11 @@ class SendWhatsAppMessageJob implements ShouldQueue
     }
 
     public function failed(?\Throwable $e): void
+    {
+        Tenant::run($this->workspaceId, fn () => $this->failInWorkspace($e));
+    }
+
+    private function failInWorkspace(?\Throwable $e): void
     {
         $row = Recipient::find($this->id);
         if ($row) {

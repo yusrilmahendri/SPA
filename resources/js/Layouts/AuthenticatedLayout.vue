@@ -54,7 +54,11 @@ const path = computed(() => page.url.split(/[/?]/)[1]),
     title = computed(
         () =>
             sections.flat().find((x) => x[0] === path.value)?.[1] ||
-            (path.value === "compose" ? "Buat broadcast" : "Profil"),
+            (path.value === "platform"
+                ? "Super Admin"
+                : path.value === "compose"
+                  ? "Buat broadcast"
+                  : "Profil"),
     );
 let timer: number;
 watch(
@@ -87,9 +91,9 @@ onUnmounted(() => {
             class="fixed inset-y-0 left-0 z-30 w-60 overflow-y-auto border-r bg-white p-4"
             :class="open ? 'lg:hidden' : 'hidden lg:block'"
         >
-            <Link href="/dashboard" class="ml-2"><ApplicationLogo /></Link>
+            <Link :href="page.props.auth.user.super_admin ? '/platform' : '/dashboard'" class="ml-2"><ApplicationLogo /></Link>
             <section
-                v-for="s in sections.slice(0, page.props.admin ? 5 : 4)"
+                v-for="s in page.props.auth.user.super_admin ? [] : sections.slice(0, page.props.admin ? 5 : 4)"
                 :key="s[0]"
             >
                 <p
@@ -110,6 +114,42 @@ onUnmounted(() => {
                     ><component :is="icon" :size="17" />{{ text }}</Link
                 >
             </section>
+            <Link
+                class="alt mt-5 w-full"
+                v-if="page.props.auth.user.super_admin"
+                href="/platform"
+                >Super Admin</Link
+            >
+            <div v-if="!page.props.auth.user.super_admin" class="mt-6 border-t pt-4">
+                <p
+                    class="text-xs font-semibold uppercase tracking-wider text-emerald-800"
+                >
+                    Free · {{ page.props.membership }}
+                </p>
+                <form v-if="page.props.spaces.length > 1" @submit.prevent>
+                    <label
+                        >Pindah workspace<select
+                            @change="
+                                router.post(
+                                    '/workspaces/' +
+                                        ($event.target as HTMLSelectElement)
+                                            .value,
+                                )
+                            "
+                        >
+                            <option value="" selected disabled>
+                                Pilih workspace
+                            </option>
+                            <option
+                                v-for="s in page.props.spaces"
+                                :value="s.id"
+                            >
+                                {{ s.name }} · #{{ s.id }}
+                            </option>
+                        </select></label
+                    >
+                </form>
+            </div>
         </aside>
         <div class="min-w-0 flex-1" :class="{ 'lg:ml-60': !open }">
             <header class="line border-b bg-white px-5 py-4">
@@ -144,7 +184,11 @@ onUnmounted(() => {
                 <div class="line">
                     <h1>{{ title }}</h1>
                     <Link
-                        v-if="path !== 'compose' && path !== 'contacts'"
+                        v-if="
+                            !page.props.auth.user.super_admin && path !== 'platform' &&
+                            path !== 'compose' &&
+                            path !== 'contacts'
+                        "
                         href="/compose"
                         class="btn"
                         ><Plus :size="16" />Buat broadcast</Link

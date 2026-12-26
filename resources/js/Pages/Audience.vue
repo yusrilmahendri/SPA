@@ -189,7 +189,7 @@ function commit() {
                     </p>
                     <label
                         >Cakupan<select v-model="permission.scope">
-                            <option value="test_once">
+                            <option v-if="$page.props.internalGateway" value="test_once">
                                 Satu pesan uji Linked Devices
                             </option>
                             <option value="broadcast">
@@ -477,7 +477,7 @@ function commit() {
                                         permission = {
                                             id: c.id,
                                             phone: c.phone,
-                                            scope: 'test_once',
+                                            scope: $page.props.internalGateway ? 'test_once' : 'broadcast',
                                             source: '',
                                             confirmed: false,
                                         }

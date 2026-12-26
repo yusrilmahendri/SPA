@@ -33,7 +33,12 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        $request->session()->forget('workspace_id');
+        if($request->user()->super_admin){
+            $request->session()->forget('url.intended');
+            return redirect('/platform');
+        }
+        return redirect()->intended(route('dashboard',absolute:false));
     }
 
     /**

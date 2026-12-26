@@ -620,7 +620,7 @@ async function numbers(e: Event) {
                         class="space-y-2 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed"
                     >
                         <p
-                            v-if="!account || account.provider === 'linked'"
+                            v-if="$page.props.internalGateway && (!account || account.provider === 'linked')"
                             class="flex gap-2"
                         >
                             <Smartphone :size="16" class="shrink-0" /><span
@@ -874,7 +874,7 @@ async function numbers(e: Event) {
                             {{
                                 account?.provider === "linked"
                                     ? "Teks ini akan dikirim setelah konfirmasi."
-                                    : "Untuk teks bebas, pilih Linked Devices. Meta memerlukan template yang disetujui."
+                                    : $page.props.internalGateway ? "Untuk teks bebas, pilih Linked Devices. Meta memerlukan template yang disetujui." : "Gunakan template yang disetujui Meta untuk mengirim pesan."
                             }}
                         </p>
                     </template>

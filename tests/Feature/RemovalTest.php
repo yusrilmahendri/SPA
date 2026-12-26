@@ -9,10 +9,10 @@ use App\Models\Broadcast;
 use App\Models\BroadcastRecipient;
 use App\Models\Contact;
 use App\Models\LinkedDevice;
-use App\Models\Role;
 use App\Models\User;
 use App\Models\WhatsappAccount;
 use App\Services\Broadcast\Progress;
+use App\Tenancy\Tenant;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -29,6 +29,7 @@ class RemovalTest extends TestCase
         $this->artisan('migrate', ['--database' => 'sqlite'])->assertSuccessful();
         $this->seed();
         $this->actingAs(User::first());
+        app(Tenant::class)->select(User::first());
         Queue::fake();
     }
 
@@ -150,7 +151,7 @@ class RemovalTest extends TestCase
         $device = $this->device();
         $foreign = $this->campaign('completed');
         $operator = User::factory()->create();
-        $operator->roles()->attach(Role::whereName('operator')->first());
+        \DB::table('workspace_users')->updateOrInsert(['workspace_id' => Tenant::id(), 'user_id' => $operator->id], ['role' => 'operator']);
         $this->actingAs($operator);
         $own = $this->campaign('completed');
         $row = $this->recipient($own);
@@ -165,7 +166,7 @@ class RemovalTest extends TestCase
         $this->deleteJson("/linked-devices/$device->id")->assertForbidden();
         $device->update(['owner_id' => $owner]);
         $this->deleteJson("/broadcasts/$own->id")->assertOk();
-        $operator->roles()->sync([Role::whereName('admin')->first()->id]);
+        \DB::table('workspace_users')->updateOrInsert(['workspace_id' => Tenant::id(), 'user_id' => $operator->id], ['role' => 'admin']);
         $this->deleteJson("/linked-devices/$device->id")->assertNotFound();
         Http::assertNothingSent();
     }
@@ -230,7 +231,7 @@ class RemovalTest extends TestCase
             $this->assertSame('', $retired->$field);
         }
         $this->postJson("/broadcasts/$b->id/retry")->assertUnprocessable();
-        $this->assertSame(0,WhatsappAccount::count());
+        $this->assertSame(0, WhatsappAccount::count());
         Http::assertNothingSent();
     }
 }

@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class WhatsappAccount extends Model
 {
+    use InWorkspace;
     use SoftDeletes;
 
     protected static function booted(): void

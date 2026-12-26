@@ -326,7 +326,8 @@ export class Sessions {
             const id = file.slice(0, -6);
             if (!uuid.test(id)) continue;
             const owner = fs.readFileSync(this.marker(id), "utf8");
-            if (/^\d+$/.test(owner)) this.create(id, owner);
+            if (/^(?:[1-9]\d{0,19}:)?[1-9]\d{0,19}$/.test(owner))
+                this.create(id, owner);
         }
     }
     get(id: string, owner: string) {
@@ -338,7 +339,7 @@ export class Sessions {
         return session;
     }
     create(id: string, owner: string) {
-        if (!uuid.test(id) || !/^[1-9]\d{0,19}$/.test(owner))
+        if (!uuid.test(id) || !/^(?:[1-9]\d{0,19}:)?[1-9]\d{0,19}$/.test(owner))
             throw new Fault(400);
         if (this.busy.has(id)) throw new Fault(409);
         if (this.sessions.has(id)) return this.get(id, owner);

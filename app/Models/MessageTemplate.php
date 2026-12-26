@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 
 class MessageTemplate extends Model
 {
+    use InWorkspace;
+
     protected $table = 'message_templates';
 
     protected $guarded = ['id'];

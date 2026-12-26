@@ -10,6 +10,7 @@ use App\Models\LinkedDevice;
 use App\Models\WhatsappAccount;
 use App\Services\Broadcast\Senders;
 use App\Services\Contact\Directory;
+use App\Tenancy\Tenant;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -93,7 +94,7 @@ class AudienceController
     public function consent(Request $r, ?Contact $contact = null)
     {
         $data = $r->validate([
-            'scope' => 'required|in:test_once,broadcast',
+            'scope' => Tenant::internal() ? 'required|string|in:test_once,broadcast' : 'required|string|in:broadcast',
             'source' => 'required|string|max:200',
             'consent_at' => 'required|date|before_or_equal:now',
             'confirmed' => 'accepted',
@@ -143,7 +144,7 @@ class AudienceController
 
     public function bulk(Request $r)
     {
-        $r->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:contacts,id', 'group' => 'nullable|required_unless:action,delete|exists:contact_groups,id']);
+        $r->validate(['ids' => 'required|array', 'ids.*' => ['integer', Rule::exists('contacts', 'id')->where('workspace_id', Tenant::id())], 'group' => ['nullable', 'required_unless:action,delete', 'integer', Rule::exists('contact_groups', 'id')->where('workspace_id', Tenant::id())]]);
         if ($r->action === 'delete') {
             Contact::whereKey($r->ids)->delete();
         } else {
@@ -159,7 +160,7 @@ class AudienceController
             abort_unless($group, 404);
             $group->delete();
         } else {
-            ($group ?? new ContactGroup)->fill($r->validate(['name' => ['required', 'string', 'max:120', Rule::unique('contact_groups')->ignore($group)]]))->save();
+            ($group ?? new ContactGroup)->fill($r->validate(['name' => ['required', 'string', 'max:120', Rule::unique('contact_groups')->where('workspace_id', Tenant::id())->ignore($group)]]))->save();
         }
 
         return back();

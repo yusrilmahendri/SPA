@@ -36,7 +36,7 @@ class NewPasswordController extends Controller
     {
         $request->validate([
             'token' => 'required',
-            'email' => 'required|email',
+            'email' => 'bail|required|string|max:254|not_regex:/[\r\n]/|email',
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 

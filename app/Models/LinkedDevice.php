@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
+use App\Tenancy\Tenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 // Separate query scope keeps linked devices out of the Cloud API sender pool.
 class LinkedDevice extends Model
 {
+    use InWorkspace;
     use SoftDeletes;
 
     protected $table = 'whatsapp_accounts';
@@ -20,6 +23,6 @@ class LinkedDevice extends Model
 
     protected static function booted(): void
     {
-        static::addGlobalScope('linked', fn ($q) => $q->where('provider', 'linked')->where('owner_id', auth()->id()));
+        static::addGlobalScope('linked', fn ($q) => $q->whereRaw(Tenant::internal() ? '1=1' : '1=0')->where('provider', 'linked')->where('owner_id', auth()->id()));
     }
 }

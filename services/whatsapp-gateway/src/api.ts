@@ -30,9 +30,22 @@ export function api(sessions: Sessions, token: string) {
         const expected = Buffer.from("Bearer " + token);
         if (got.length !== expected.length || !timingSafeEqual(got, expected))
             return res.sendStatus(401);
+        next();
+    });
+    app.get("/api/resources", (_, res) =>
+        res.json({
+            rss: process.memoryUsage().rss,
+            uptime: Math.floor(process.uptime()),
+            cpuMicros: process.cpuUsage().user,
+        }),
+    );
+    app.use((req,res,next)=>{
         const owner = req.get("x-sapa-owner") || "";
         if (!/^[1-9]\d{0,19}$/.test(owner)) return res.sendStatus(403);
-        res.locals.owner = owner;
+        const workspace = req.get("x-sapa-workspace") || "";
+        if (!/^[1-9]\d{0,19}$/.test(workspace)) return res.sendStatus(403);
+        // Existing session markers belong to the original workspace.
+        res.locals.owner = workspace === "1" ? owner : workspace + ":" + owner;
         next();
     });
     app.use(express.json({ limit: "32kb" }));

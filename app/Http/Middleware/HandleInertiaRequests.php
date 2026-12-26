@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Setting;
+use App\Tenancy\Tenant;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -32,7 +32,13 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
-            'workspace' => $request->user() ? Setting::current()->workspace : 'Sapa', 'admin' => $request->user()?->admin(), 'provider' => config('sapa.provider'), 'notice' => session('notice'),
+            'workspace' => app(Tenant::class)->workspace?->name ?? 'Sapa',
+            'internalGateway' => Tenant::internal(),
+            'membership' => app(Tenant::class)->role,
+            'spaces' => $request->user()?->hasVerifiedEmail() && !$request->user()->super_admin ? \DB::table('workspaces')->join('workspace_users', 'workspaces.id', '=', 'workspace_users.workspace_id')->whereUserId($request->user()->id)->whereEnabled(true)->get(['workspaces.id', 'workspaces.name']) : [],
+            'admin' => $request->user()?->admin(),
+            'provider' => config('sapa.provider'),
+            'notice' => session('notice'),
             'auth' => [
                 'user' => $request->user(),
             ],

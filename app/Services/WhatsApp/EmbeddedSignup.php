@@ -3,6 +3,7 @@
 namespace App\Services\WhatsApp;
 
 use App\Models\WhatsappAccount;
+use App\Tenancy\Quota;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
@@ -46,6 +47,9 @@ class EmbeddedSignup
             if ($a->exists && $a->waba !== $waba) {
                 throw new \RuntimeException;
             }
+            if (! $a->exists) {
+                Quota::check('accounts');
+            }
             $step = 'Langganan webhook Meta gagal';
             if ($client->post($base.$waba.'/subscribed_apps')->throw()->json('success') !== true) {
                 throw new \RuntimeException;
@@ -65,6 +69,8 @@ class EmbeddedSignup
 
                 return $a;
             });
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable) {
             throw ValidationException::withMessages(['meta' => $step]);
         }

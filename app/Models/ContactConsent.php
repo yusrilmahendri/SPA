@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 
 class ContactConsent extends Model
 {
+    use InWorkspace;
+
     protected $table = 'contact_consents';
 
     protected $guarded = ['id'];

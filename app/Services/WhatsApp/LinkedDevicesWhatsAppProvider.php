@@ -6,6 +6,7 @@ use App\Contracts\DeliveryProvider;
 use App\Models\BroadcastRecipient as Recipient;
 use App\Models\WhatsappAccount;
 use App\Services\Broadcast\Progress;
+use App\Tenancy\Tenant;
 use Illuminate\Support\Facades\DB;
 
 class LinkedDevicesWhatsAppProvider implements DeliveryProvider
@@ -23,7 +24,7 @@ class LinkedDevicesWhatsAppProvider implements DeliveryProvider
         $sender = $b->config['linked_sender'] ?? [];
         if ($a->provider !== 'linked' || $a->owner_id !== $b->user_id || $a->id !== $b->whatsapp_account_id ||
             ($sender['session'] ?? null) !== hash('sha256', $a->session_id) || ($sender['phone'] ?? null) !== $a->phone ||
-            ! $b->user?->enabled || ! $b->user->can('admin') || ! $b->user->can('send') || blank($row->payload['text'] ?? null)) {
+            ! $b->user?->enabled || ! DB::table('workspace_users')->whereWorkspaceId(Tenant::id())->whereUserId($b->user_id)->whereIn('role', ['owner', 'admin'])->exists() || blank($row->payload['text'] ?? null)) {
             return ['status' => 'failed', 'error' => 'Sesi atau izin pengirim berubah.'];
         }
         $data = $this->gateway->delivery($a, 'messages', ['key' => $this->key($row), 'phone' => $row->phone, 'sender' => $a->phone, 'text' => $row->payload['text']]);

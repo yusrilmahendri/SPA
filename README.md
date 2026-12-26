@@ -1,6 +1,6 @@
 # Sapa
 
-Manajemen broadcast WhatsApp berbasis Laravel 11, PHP 8.4, MySQL, Breeze, Inertia, Vue 3, TypeScript, Tailwind dan Chart.js. Aplikasi memakai satu ruang kerja dan antrean database. Admin mengatur akun, pengguna dan pengiriman. Operator berbagi direktori kontak dan hanya mengakses kampanye serta laporan miliknya.
+Manajemen broadcast WhatsApp berbasis Laravel 11, PHP 8.4, MySQL, Breeze, Inertia, Vue 3, TypeScript, Tailwind dan Chart.js. Aplikasi memakai workspace terpisah dan antrean database. Baca [panduan SaaS](docs/saas.md) untuk migrasi, peran, kuota Free, dan sponsor. Admin mengatur akun, pengguna dan pengiriman. Operator berbagi direktori kontak dan hanya mengakses kampanye serta laporan miliknya.
 
 **Gunakan mock hanya untuk pengujian otomatis.** Laravel 11 yang diminta memiliki advisori terbuka pada hasil composer audit. Tunda deployment publik sampai framework diperbarui, advisori ditinjau dan tes diulang.
 

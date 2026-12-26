@@ -2,12 +2,17 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
+use App\Tenancy\Quota;
+use App\Tenancy\Tenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Contact extends Model
 {
+    use InWorkspace;
+
     protected $table = 'contacts';
 
     protected $guarded = ['id'];
@@ -17,6 +22,18 @@ class Contact extends Model
     protected $casts = ['synced_at' => 'datetime', 'removed_at' => 'datetime', 'consent' => 'boolean', 'consent_at' => 'datetime'];
 
     use HasFactory, SoftDeletes;
+
+    public static function syncRows(array $rows): void
+    {
+        \DB::transaction(function () use ($rows) {
+            Quota::lock();
+            $known = self::withTrashed()->whereIn('phone', array_column($rows, 'phone'))->lockForUpdate()->count();
+            if (count($rows) > $known) {
+                Quota::check('contacts', count($rows) - $known);
+            }
+            self::upsert(array_map(fn ($row) => ['workspace_id' => Tenant::id()] + $row, $rows), ['workspace_id', 'phone'], ['synced_at']);
+        });
+    }
 
     public function groups()
     {

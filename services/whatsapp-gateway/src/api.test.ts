@@ -124,6 +124,7 @@ test("loopback API checks token, owner, ID and explicit consent", async () => {
     const id = randomUUID();
     const headers = {
         "x-sapa-owner": "9",
+        "x-sapa-workspace": "1",
         authorization: "Bearer " + token,
         "content-type": "application/json",
     };
@@ -134,9 +135,30 @@ test("loopback API checks token, owner, ID and explicit consent", async () => {
             body: JSON.stringify(body),
         });
     try {
+        const metrics=url.replace("/sessions","/resources")
+        assert.equal((await fetch(metrics)).status,401)
+        const response=await fetch(metrics,{headers:{authorization:headers.authorization}})
+        assert.equal(response.status,200)
+        assert.ok((await response.json()).rss>0)
         assert.equal((await fetch(url + "/" + id + "/qr")).status, 401);
         assert.equal((await post("", { id: "invalid" })).status, 400);
         assert.equal((await post("", { id })).status, 200);
+        assert.equal(
+            (
+                await fetch(url + "/" + id + "/qr", {
+                    headers: { ...headers, "x-sapa-workspace": "2" },
+                })
+            ).status,
+            403,
+        );
+        assert.equal(
+            (
+                await fetch(url + "/" + id + "/qr", {
+                    headers: { ...headers, "x-sapa-workspace": "" },
+                })
+            ).status,
+            403,
+        );
         assert.equal(
             (
                 await fetch(url + "/" + id + "/status", {

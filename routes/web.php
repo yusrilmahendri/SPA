@@ -5,22 +5,35 @@ use App\Http\Controllers\AudienceController;
 use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\ConnectionController;
 use App\Http\Controllers\LinkedDeviceController;
+use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RemovalController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SponsorController;
 use App\Http\Controllers\WebhookController;
+use App\Http\Controllers\WorkspaceController;
 use App\Http\Middleware\Audit;
 use App\Models\MessageTemplate;
 use Illuminate\Support\Facades\Route;
 
-Route::redirect('/', '/dashboard');
+Route::get('/', [SponsorController::class, 'home'])->name('home');
+Route::get('sponsor/{nonce}/{kind}', [SponsorController::class, 'banner'])->whereIn('kind', ['image'])->middleware('throttle:60,1');
+Route::post('sponsor/{nonce}/{kind}', [SponsorController::class, 'banner'])->whereIn('kind', ['click', 'impression'])->middleware('throttle:30,1');
+Route::middleware(['auth', 'verified', 'throttle:90,1'])->group(function () {
+    Route::post('workspaces/{id}', [WorkspaceController::class, 'switch'])->whereNumber('id');
+    Route::post('workspaces', [WorkspaceController::class, 'store'])->middleware(['can:admin', Audit::class]);
+    Route::middleware(['can:platform', Audit::class])->group(function () {
+        Route::get('platform', [PlatformController::class, 'index']);
+        Route::post('platform/{section}', [PlatformController::class, 'update']);
+    });
+});
 Route::match(['get', 'post'], 'hooks/meta', WebhookController::class)->middleware('throttle:600,1');
-Route::match(['get', 'post'], 'hooks/{account}', WebhookController::class)->middleware('throttle:600,1');
+Route::match(['get', 'post'], 'hooks/{account}', WebhookController::class)->whereNumber('account')->middleware('throttle:600,1');
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
-    Route::middleware(['can:send', 'throttle:180,1', Audit::class])->group(function () {
+    Route::middleware(['verified', 'can:send', 'throttle:180,1', Audit::class])->group(function () {
         Route::get('dashboard', [ReportController::class, 'dashboard'])->name('dashboard');
         Route::get('analytics', [ReportController::class, 'dashboard']);
         foreach (['contacts', 'groups'] as $path) {
@@ -52,7 +65,7 @@ Route::middleware('auth')->group(function () {
             foreach (['accounts', 'users', 'settings'] as $path) {
                 Route::get($path, [AdminController::class, 'index']);
             }
-            Route::prefix('linked-devices')->group(function () {
+            Route::middleware('can:internal')->prefix('linked-devices')->group(function () {
                 Route::post('/', [LinkedDeviceController::class, 'create'])->middleware('throttle:10,1');
                 Route::get('{linked}/{action}', [LinkedDeviceController::class, 'state'])->whereIn('action', ['status', 'qr']);
                 Route::post('{linked}/{action}', [LinkedDeviceController::class, 'state'])->whereIn('action', ['connect', 'reconnect', 'disconnect']);

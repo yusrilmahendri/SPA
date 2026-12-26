@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 
 class BroadcastRecipient extends Model
 {
+    use InWorkspace;
+
     protected $table = 'broadcast_recipients';
 
     protected $guarded = ['id'];

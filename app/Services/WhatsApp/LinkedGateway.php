@@ -4,6 +4,7 @@ namespace App\Services\WhatsApp;
 
 use App\Models\LinkedDevice;
 use App\Models\WhatsappAccount;
+use App\Tenancy\Tenant;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -12,6 +13,7 @@ class LinkedGateway
 {
     private function call(LinkedDevice|WhatsappAccount $device, string $method, string $suffix = '', array $body = []): array
     {
+        abort_unless(Tenant::internal() && (int) $device->workspace_id === Tenant::id(), 403);
         if ($device instanceof LinkedDevice) {
             abort_unless($device->owner_id === auth()->id(), 403);
         } else {
@@ -23,7 +25,7 @@ class LinkedGateway
             throw ValidationException::withMessages(['gateway' => 'Konfigurasi gateway lokal belum lengkap.']);
         }
         try {
-            $response = Http::acceptJson()->withToken($token)->withHeaders(['X-Sapa-Owner' => (string) $device->owner_id])
+            $response = Http::acceptJson()->withToken($token)->withHeaders(['X-Sapa-Workspace' => (string) $device->workspace_id, 'X-Sapa-Owner' => (string) $device->owner_id])
                 ->withoutRedirecting()->connectTimeout(3)->timeout(30)
                 ->send($method, $url.'/api/sessions'.$suffix, $body ? ['json' => $body] : []);
         } catch (\Throwable) {

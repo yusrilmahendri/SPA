@@ -4,10 +4,17 @@ import { Link } from "@inertiajs/vue3";
 import { ref, onMounted, watch, onUnmounted } from "vue";
 import Chart from "chart.js/auto";
 const p = defineProps<{
+    usage: Record<string, [number, number]>;
     stats: Record<string, string | number>;
     daily: Record<string, number>;
     recent: any[];
 }>();
+const labels: Record<string, string> = {
+    workspaces: "Workspace dimiliki",
+    accounts: "Akun WhatsApp",
+    contacts: "Kontak",
+    messages: "Pesan bulan ini (UTC)",
+};
 const span = ref("Harian"),
     canvas = ref<HTMLCanvasElement>();
 let chart: Chart;
@@ -56,7 +63,28 @@ watch(span, draw);
 onUnmounted(() => chart?.destroy());
 </script>
 <template>
-    <Layout>
+    <Layout
+        ><section v-if="$page.url.startsWith('/dashboard')" class="panel">
+            <div class="line">
+                <h2 class="m-0">Paket Free</h2>
+                <span class="text-xs text-slate-500"
+                    >Pesan dihitung saat percobaan kirim pertama</span
+                >
+            </div>
+            <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div v-for="([used, limit], key) in usage">
+                    <div class="line text-xs">
+                        <span>{{ labels[key] }}</span
+                        ><b>{{ used }} / {{ limit }}</b>
+                    </div>
+                    <progress
+                        class="mt-2 h-2 w-full accent-emerald-700"
+                        :value="used"
+                        :max="limit || 1"
+                    />
+                </div>
+            </div>
+        </section>
         <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
             <div
                 v-for="(n, k, i) in stats"

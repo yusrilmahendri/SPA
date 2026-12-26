@@ -1,5 +1,7 @@
 # Sapa · Gateway Perangkat Tertaut
 
+Gateway hanya untuk workspace internal. Laravel mengirim token loopback serta header `X-Sapa-Workspace` dan `X-Sapa-Owner`. Marker lama berupa ID pemilik tetap berlaku untuk workspace 1. Workspace lain memakai pasangan ID workspace dan pemilik. Endpoint internal `GET /api/resources` menyediakan RSS, waktu aktif, serta CPU proses Node untuk dashboard platform. Jalankan build dan restart gateway bersama pembaruan Laravel.
+
 Service Node 24 ini menjalankan satu profil Chrome per UUID, menyajikan QR dari event WhatsApp Web, dan mengembalikan pratinjau kontak atas permintaan pemilik. Laravel Queue mengirim teks berizin ke POST /api/sessions/:id/messages. Proses ini menggunakan sendMessage dan sesi LocalAuth yang sama. Gateway menyimpan kunci unik per penerima dan konfirmasi, ID aktual serta ACK di SESSION_DIR/delivery-<uuid>. Simpan direktori privat ini bersama profil sesi.
     
 Jalankan worker Laravel dan scheduler (schedule:work atau schedule:run setiap menit). Perintah whatsapp:receipts membaca riwayat message_ack lewat POST /api/sessions/:id/receipts. ACK 0 tetap pending, 1 sent, 2 delivered, 3 atau 4 read, dan -1 failed. Hasil tanpa kepastian dicatat unknown dan tidak dikirim ulang otomatis. Periksa ID dan riwayat di Log sebelum tindakan lanjutan.

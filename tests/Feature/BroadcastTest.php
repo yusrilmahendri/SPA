@@ -10,21 +10,22 @@ use App\Models\BroadcastRecipient as Recipient;
 use App\Models\Contact;
 use App\Models\ContactGroup;
 use App\Models\MessageTemplate;
-use App\Models\Role;
 use App\Models\User;
 use App\Models\WhatsappAccount;
 use App\Services\WhatsApp\MetaWhatsAppProvider;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Tenancy\Quota;
+use App\Tenancy\Tenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
+use Tests\MemoryDatabase;
 use Tests\TestCase;
 
 class BroadcastTest extends TestCase
 {
-    use RefreshDatabase;
+    use MemoryDatabase;
 
     private Contact $c;
 
@@ -61,7 +62,7 @@ class BroadcastTest extends TestCase
         $this->assertStringNotContainsString($this->a->secret, $this->get('/accounts')->getContent());
         $b = $this->campaign();
         $operator = User::factory()->create();
-        $operator->roles()->attach(Role::whereName('operator')->first());
+        \DB::table('workspace_users')->updateOrInsert(['workspace_id' => Tenant::id(), 'user_id' => $operator->id], ['role' => 'operator']);
         $this->actingAs($operator);
         $this->get('/accounts')->assertForbidden();
         $this->get('/logs/'.$b->id)->assertForbidden();
@@ -107,6 +108,20 @@ class BroadcastTest extends TestCase
         $this->assertSame('cancelled', Recipient::first()->status);
     }
 
+    public function test_queued_send_pauses_before_provider_if_quota_changes(): void
+    {
+        Queue::fake();
+        $broadcast = $this->campaign();
+        (new ProcessBroadcastJob($broadcast->id))->handle();
+        \DB::table('plans')->whereName('Free')->update(['messages' => 0]);
+        $provider = $this->mock(WhatsAppProviderInterface::class);
+        $provider->shouldNotReceive('send');
+        (new SendWhatsAppMessageJob(Recipient::sole()->id))->handle($provider);
+        $this->assertSame('paused', $broadcast->refresh()->status);
+        $this->assertSame(0, Recipient::sole()->attempts);
+        $this->assertSame(0, Quota::used('messages'));
+    }
+
     public function test_recheck_permission()
     {
         Queue::fake();
@@ -131,6 +146,7 @@ class BroadcastTest extends TestCase
         $j->handle($provider);
         $j->handle($provider);
         $this->assertSame('unknown', Recipient::first()->status);
+        $this->assertSame(1, Quota::used('messages'));
     }
 
     public function test_webhook_and_idempotency()
@@ -182,6 +198,7 @@ class BroadcastTest extends TestCase
     {
         $this->post('/users', ['name' => 'Agent', 'email' => 'agent@example.test', 'password' => 'Example-password-2026', 'role' => 'operator'])->assertSessionHasNoErrors();
         $user = User::whereEmail('agent@example.test')->firstOrFail();
+        $user->markEmailAsVerified();
         $this->actingAs($user)->postJson('/broadcasts', ['action' => 'draft', 'mode' => 'groups', 'title' => 'Draft'])->assertOk();
         $this->post('/settings', ['enabled' => false, 'workspace' => 'X'])->assertForbidden();
         $this->actingAs(User::first())->post('/users/'.$user->id, ['name' => $user->name, 'email' => $user->email, 'role' => 'operator', 'enabled' => false])->assertSessionHasNoErrors();
@@ -215,8 +232,9 @@ class BroadcastTest extends TestCase
         $this->assertDatabaseCount('jobs', 1);
         $this->assertSame('pending', Recipient::first()->status);
         $this->artisan('queue:work', ['connection' => 'database', '--stop-when-empty' => true, '--sleep' => 0, '--tries' => 1]);
-        $this->assertDatabaseCount('jobs',0);
-        $this->assertSame('completed',$b->refresh()->status);
-        $this->assertSame('accepted',Recipient::first()->status);
+        $this->assertDatabaseCount('jobs', 0);
+        app(Tenant::class)->select(User::first());
+        $this->assertSame('completed', $b->refresh()->status);
+        $this->assertSame('accepted', Recipient::first()->status);
     }
 }

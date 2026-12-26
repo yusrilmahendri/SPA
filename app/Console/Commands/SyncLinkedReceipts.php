@@ -6,6 +6,7 @@ use App\Models\BroadcastRecipient;
 use App\Models\WhatsappAccount;
 use App\Services\WhatsApp\LinkedDevicesWhatsAppProvider;
 use App\Services\WhatsApp\LinkedGateway;
+use App\Tenancy\Tenant;
 use Illuminate\Console\Command;
 
 class SyncLinkedReceipts extends Command
@@ -14,7 +15,14 @@ class SyncLinkedReceipts extends Command
 
     public function handle(LinkedGateway $gateway, LinkedDevicesWhatsAppProvider $provider): void
     {
-        foreach (WhatsappAccount::withoutGlobalScope('provider')->whereProvider('linked')->get() as $account) {
+        Tenant::each(fn () => $this->processWorkspace($gateway, $provider));
+    }
+
+    private function processWorkspace(LinkedGateway $gateway, LinkedDevicesWhatsAppProvider $provider): void
+    {
+        if (! Tenant::internal()) {
+            return;
+        } foreach (WhatsappAccount::withoutGlobalScope('provider')->whereProvider('linked')->get() as $account) {
             BroadcastRecipient::with('broadcast')->whereHas('broadcast', fn ($q) => $q->whereWhatsappAccountId($account->id)->whereUserId($account->owner_id))
                 ->whereIn('status', ['pending', 'sent', 'delivered', 'unknown'])->where('attempts', '>', 0)
                 ->chunkById(100, function ($rows) use ($account, $gateway, $provider) {

@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 
 class MessageAttachment extends Model
 {
+    use InWorkspace;
+
     protected $table = 'message_attachments';
 
     protected $guarded = ['id'];

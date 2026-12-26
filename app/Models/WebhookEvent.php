@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 
 class WebhookEvent extends Model
 {
+    use InWorkspace;
+
     protected $table = 'webhook_events';
 
     protected $guarded = ['id'];

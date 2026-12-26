@@ -14,6 +14,7 @@ use App\Models\Suppression;
 use App\Models\User;
 use App\Models\WhatsappAccount;
 use App\Services\WhatsApp\MockWhatsAppProvider;
+use App\Tenancy\Tenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -32,6 +33,7 @@ class ComposerTest extends TestCase
         $this->artisan('migrate', ['--database' => 'sqlite'])->assertSuccessful();
         $this->seed();
         $this->actingAs(User::first());
+        app(Tenant::class)->select(User::first());
         Storage::fake('local');
         Queue::fake();
     }

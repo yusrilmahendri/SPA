@@ -4,6 +4,21 @@
 
 ```mermaid
 erDiagram
+ users ||--o{ workspace_users : anggota
+ workspaces ||--o{ workspace_users : akses
+ workspaces ||--|| workspace_subscriptions : paket
+ plans ||--o{ workspace_subscriptions : batas
+ workspaces ||--o{ usage_records : penggunaan
+ workspaces ||--o{ whatsapp_accounts : mengelola
+ workspaces ||--o{ contacts : memiliki
+ workspaces ||--o{ contact_groups : memiliki
+ workspaces ||--o{ broadcasts : mengirim
+ workspaces ||--o| settings : konfigurasi
+ users ||--o{ user_days : aktivitas
+ advertisers ||--o{ advertisements : sponsor
+ ad_placements ||--o{ advertisements : slot
+ advertisements ||--o{ ad_events : interaksi
+ advertisements o|--o{ platform_entries : penerimaan
  users ||--o{ role_user : memiliki
  roles ||--o{ role_user : diberikan
  roles ||--o{ permission_role : memiliki

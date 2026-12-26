@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Tenancy\InWorkspace;
 use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
 {
+    use InWorkspace;
+
     public $timestamps = false;
 
     protected $guarded = [];
@@ -14,6 +17,6 @@ class Setting extends Model
 
     public static function current()
     {
-        return self::find(1) ?? new self(['workspace' => 'Sapa', 'enabled' => true]);
+        return self::first() ?? new self(['workspace' => 'Sapa', 'enabled' => true]);
     }
 }
