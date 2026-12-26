@@ -1,0 +1,1 @@
+import{E as c,r as i,p as u}from"./app-DggffLld.js";function r(a){const e=i([]),l=u(a);c(l,t=>{e.value=e.value.filter(n=>t.includes(n))});const s=u({get:()=>l.value.length>0&&l.value.every(t=>e.value.includes(t)),set:t=>{e.value=t?[...l.value]:[]}});return{ids:e,eligible:l,all:s}}export{r as u};
