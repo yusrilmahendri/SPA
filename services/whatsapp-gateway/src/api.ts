@@ -1,6 +1,7 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
-import { timingSafeEqual } from "node:crypto";
+import { exceptionType, requestContext } from "./diagnostics";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { Fault, Sessions } from "./sessions";
 
 export function api(sessions: Sessions, token: string) {
@@ -10,18 +11,44 @@ export function api(sessions: Sessions, token: string) {
     app.disable("etag");
     app.use((req, res, next) => {
         res.set("Cache-Control", "no-store");
-        if (req.headers.origin) return res.sendStatus(403);
-        res.once("finish", () =>
+        const start = performance.now();
+        const supplied = req.get("x-request-id") || "";
+        const context = {
+            request_id: /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+                supplied,
+            )
+                ? supplied
+                : randomUUID(),
+            workspace_id: undefined as string | undefined,
+            account_id: undefined as string | undefined,
+            endpoint: undefined as string | undefined,
+        };
+        res.set("X-Request-ID", context.request_id);
+        res.once("finish", () => {
+            const codes: Record<number, string> = {
+                401: "authentication_failed",
+                403: "access_denied",
+                409: "session_conflict",
+                429: "rate_limited",
+            };
             console.info(
                 JSON.stringify({
+                    ...context,
                     method: req.method,
-                    route: req.route?.path ?? "other",
-                    result: res.statusCode,
+                    endpoint: req.route?.path ?? context.endpoint ?? "other",
+                    http_status: res.statusCode,
+                    duration_ms: Math.round(performance.now() - start),
+                    exception: res.locals.exception ?? null,
+                    error_code:
+                        res.locals.errorCode ??
+                        codes[res.statusCode] ??
+                        (res.statusCode >= 400 ? "request_failed" : null),
                     at: new Date(),
                 }),
-            ),
-        );
-        next();
+            );
+        });
+        if (req.headers.origin) return res.sendStatus(403);
+        requestContext.run(context, next);
     });
     app.get("/health", (_, res) => res.json({ ok: true }));
     app.use(rateLimit({ windowMs: 60000, limit: 600, legacyHeaders: false }));
@@ -39,11 +66,22 @@ export function api(sessions: Sessions, token: string) {
             cpuMicros: process.cpuUsage().user,
         }),
     );
-    app.use((req,res,next)=>{
+    app.use((req, res, next) => {
         const owner = req.get("x-sapa-owner") || "";
         if (!/^[1-9]\d{0,19}$/.test(owner)) return res.sendStatus(403);
         const workspace = req.get("x-sapa-workspace") || "";
         if (!/^[1-9]\d{0,19}$/.test(workspace)) return res.sendStatus(403);
+        const context = requestContext.getStore()!;
+        context.workspace_id = workspace;
+        const account = req.get("x-sapa-account") || "";
+        if (/^[1-9]\d{0,19}$/.test(account)) context.account_id = account;
+        const endpoint = req.path.replace(/\/[0-9a-f-]{36}(?=\/|$)/, "/:id");
+        if (
+            /^\/api\/sessions(?:\/:id(?:\/(?:reconnect|qr|status|messages|receipts|contacts))?)?$/.test(
+                endpoint,
+            )
+        )
+            context.endpoint = endpoint;
         // Existing session markers belong to the original workspace.
         res.locals.owner = workspace === "1" ? owner : workspace + ":" + owner;
         next();
@@ -107,13 +145,17 @@ export function api(sessions: Sessions, token: string) {
         });
     });
     app.use(((err, req, res, next) => {
+        res.locals.exception =
+            err instanceof Fault ? "Fault" : exceptionType(err);
+        if (err instanceof Fault && err.reason !== "request_failed")
+            res.locals.errorCode = err.reason;
         res.status(
             err instanceof Fault
                 ? err.status
                 : err instanceof SyntaxError
                   ? 400
                   : 503,
-        ).json({ error: "request_failed" });
+        ).json({ error: err instanceof Fault ? err.reason : "request_failed" });
     }) as express.ErrorRequestHandler);
     return app;
 }

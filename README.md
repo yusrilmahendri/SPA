@@ -22,15 +22,25 @@ Di luar local, AdminSeeder dilewati. Untuk instalasi baru di lingkungan tersebut
 
 ```sh
 php artisan migrate --seed
-php artisan serve --host=127.0.0.1 --port=8124
 ```
 
-Jalankan dua proses berikut di terminal terpisah. Gunakan npm run dev bila mengubah Vue.
+## Pengembangan lokal
+
+Siapkan [konfigurasi gateway](services/whatsapp-gateway/README.md#instalasi) dan jalankan `npm --prefix services/whatsapp-gateway ci` sekali setelah instalasi baru. Gunakan Node.js 24+, Chrome/Chromium dan token privat yang sama (minimal 32 karakter) di kedua file `.env`. Sesuaikan `WHATSAPP_GATEWAY_URL=http://127.0.0.1:3001` dengan `PORT` gateway. Jika konfigurasi Laravel masih memakai nilai lama, jalankan `php artisan config:clear`.
+
+Dari root proyek, jalankan satu perintah berikut.
 
 ```sh
-php artisan queue:work database --sleep=1 --timeout=60 --tries=3
-php artisan schedule:work
+composer run dev
 ```
+
+Composer memeriksa konfigurasi dan port, menjalankan build gateway, lalu menjalankan Laravel, Vite dan gateway. Puppeteer menguji Chrome dengan profil sementara. Worker dan scheduler mulai setelah `GET /health` mengembalikan `{"ok":true}` dalam 30 detik. Status ini hanya menunjukkan kesiapan gateway. Periksa koneksi akun di Perangkat Tertaut.
+
+Jika gateway keluar dengan kode gagal, `composer run dev` mencoba menjalankannya kembali hingga dua kali dengan jeda dua detik. Menjalankan `php artisan serve` dan Vite secara terpisah tidak menjalankan gateway.
+
+Untuk menelusuri kegagalan perangkat, cocokkan `request_id` pada log `whatsapp.gateway` di Laravel dengan log JSON gateway. Nilai `http_status` kosong berarti Laravel belum menerima respons gateway. Misalnya, `gateway_offline` dengan `curl_errno=7` berarti koneksi gagal sebelum autentikasi. Jangan membagikan token, profil Chrome, atau isi respons QR.
+
+Jika port gateway terpakai, startup berhenti tanpa mematikan proses lama. Jangan menjalankan gateway atau scheduler kedua. Gunakan Ctrl+C untuk menghentikan grup layanan. Log Laravel dapat diikuti terpisah dengan `php artisan pail`.
 
 ## WhatsApp Linked Devices
 

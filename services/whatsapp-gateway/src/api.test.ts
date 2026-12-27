@@ -135,6 +135,9 @@ test("loopback API checks token, owner, ID and explicit consent", async () => {
             body: JSON.stringify(body),
         });
     try {
+        const health = await fetch(new URL("/health", url));
+        assert.equal(health.status, 200);
+        assert.deepEqual(await health.json(), { ok: true });
         const metrics=url.replace("/sessions","/resources")
         assert.equal((await fetch(metrics)).status,401)
         const response=await fetch(metrics,{headers:{authorization:headers.authorization}})

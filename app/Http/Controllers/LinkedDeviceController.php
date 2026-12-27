@@ -17,7 +17,12 @@ class LinkedDeviceController
 {
     private function json(array $result)
     {
-        return response()->json($result)->header('Cache-Control', 'private, no-store');
+        $response = response()->json($result)->header('Cache-Control', 'private, no-store');
+        if ($id = request()->attributes->get('linked_request_id')) {
+            $response->header('X-Request-ID', $id);
+        }
+
+        return $response;
     }
 
     public function create(Request $request)

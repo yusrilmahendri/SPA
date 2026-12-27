@@ -25,7 +25,7 @@ const labels = {
     failed: "Koneksi gagal",
     disconnected: "Tidak terhubung",
     checking: "Memeriksa koneksi",
-    offline: "Gateway tidak tersedia",
+    offline: "Pemeriksaan gagal",
 };
 type Device = {
     id: number;
@@ -33,6 +33,7 @@ type Device = {
     phone: string;
     connection_status: keyof typeof labels;
     connected_at: string | null;
+    detail?: string;
 };
 type Preview = {
     name: string;
@@ -113,6 +114,23 @@ function open(d: Device, next: typeof mode.value) {
     mode.value = next;
     note.value = "";
 }
+function requestError(e: unknown) {
+    if (!axios.isAxiosError(e)) return "Respons sesi WhatsApp tidak valid.";
+    if (!e.response) return "Tidak dapat menghubungi aplikasi Sapa.";
+    const { status, data } = e.response;
+    if (typeof data?.gateway_error === "string") return data.gateway_error;
+    if (status === 422 && typeof data?.message === "string")
+        return data.message;
+    const messages: Record<number, string> = {
+        401: "Silakan masuk kembali.",
+        403: "Periksa akses admin dan workspace aktif.",
+        404: "Perangkat tidak ditemukan di workspace ini.",
+        409: "Sesi berubah. Muat ulang halaman.",
+        419: "Sesi login kedaluwarsa. Muat ulang halaman.",
+        429: "Terlalu banyak permintaan. Tunggu sebentar.",
+    };
+    return `Sapa HTTP ${status}. ${messages[status] ?? "Permintaan gagal."}`;
+}
 async function update(d: Device, action = "status") {
     if (pending.has(d.id)) return;
     pending.add(d.id);
@@ -120,7 +138,9 @@ async function update(d: Device, action = "status") {
         const { data } = await (["status", "qr"].includes(action)
             ? axios.get(path(d) + action)
             : axios.post(path(d) + action));
+        if (data?.account?.id !== d.id) throw new Error();
         Object.assign(d, data.account);
+        d.detail = data.detail ?? "";
         if (current.value?.id === d.id && mode.value === "qr") {
             clearQr();
             if (action === "qr" && data.qr && data.expiresIn > 0) {
@@ -129,7 +149,8 @@ async function update(d: Device, action = "status") {
             }
         }
         return data;
-    } catch {
+    } catch (e) {
+        d.detail = requestError(e);
         d.connection_status = "offline";
         if (current.value?.id === d.id) clearQr();
     } finally {
@@ -142,17 +163,15 @@ async function run(fn: () => Promise<void>) {
     error.value = "";
     try {
         await fn();
-    } catch (e: any) {
-        error.value =
-            e?.response?.status === 422
-                ? e.response.data.message
-                : "Permintaan gagal. Periksa koneksi gateway dan sesi WhatsApp.";
+    } catch (e) {
+        error.value = requestError(e);
     } finally {
         busy.value = false;
     }
 }
 function connect(d?: Device) {
     run(async () => {
+        const action = d ? "reconnect" : "connect";
         if (!d) {
             const { data } = await axios.post("/linked-devices", {
                 name: name.value,
@@ -162,7 +181,7 @@ function connect(d?: Device) {
         }
         current.value = d;
         mode.value = "qr";
-        await update(d, "reconnect");
+        await update(d, action);
         if (d.connection_status === "waiting_qr") await update(d, "qr");
     });
 }
@@ -171,7 +190,8 @@ function unlink() {
     run(async () => {
         const data = await update(d, "disconnect");
         if (!data) {
-            error.value = "Koneksi belum berhasil diputus. Coba lagi.";
+            error.value =
+                d.detail || "Koneksi belum berhasil diputus. Coba lagi.";
             return;
         }
         note.value = data.unlinked
@@ -208,14 +228,15 @@ function poll() {
     if (mode.value === "qr" && current.value) {
         const d = current.value;
         if (
-            !["failed", "disconnected", "connected"].includes(
+            !["failed", "offline", "disconnected", "connected"].includes(
                 d.connection_status,
             )
         )
             void update(d, "qr");
     } else if (!mode.value && devices.value.length) {
         const d = devices.value[round++ % devices.value.length];
-        if (d.connection_status !== "disconnected") void update(d);
+        if (!["offline", "disconnected"].includes(d.connection_status))
+            void update(d);
     }
 }
 onMounted(() => {
@@ -270,6 +291,7 @@ onUnmounted(() => {
                     }}</strong><span>{{
                         d.phone || "Nomor belum tersedia"
                     }}</span>
+                    <p v-if="d.detail" class="error">{{ d.detail }}</p>
                     <p
                         class="mt-1 text-xs text-slate-500"
                         v-if="d.connected_at"
@@ -394,7 +416,10 @@ onUnmounted(() => {
                                 "
                             />{{ labels[current.connection_status] }}
                         </div>
-                        <p class="text-xs text-slate-500">
+                        <p v-if="current.detail" class="error" role="alert">
+                            {{ current.detail }}
+                        </p>
+                        <p v-else class="text-xs text-slate-500">
                             QR diperbarui otomatis. Jangan kirim kode ini kepada
                             orang lain.
                         </p>

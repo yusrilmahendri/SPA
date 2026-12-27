@@ -1,3 +1,4 @@
+import { logFailure } from "./diagnostics";
 import { Delivery } from "./delivery";
 import { Client, LocalAuth } from "whatsapp-web.js";
 import type { Browser } from "puppeteer" with { "resolution-mode": "import" };
@@ -15,9 +16,28 @@ type Phase =
     | "connected"
     | "failed";
 export class Fault extends Error {
-    constructor(public status: number) {
+    constructor(public status: number, public reason = "request_failed") {
         super("Gateway request failed");
     }
+}
+
+export async function launchBrowser(userDataDir?: string) {
+    const { launch } = await import("puppeteer");
+    return launch({
+        headless: true,
+        executablePath: process.env.CHROME_PATH || undefined,
+        userDataDir,
+        env: {
+            HOME: process.env.HOME,
+            PATH: process.env.PATH,
+            LANG: process.env.LANG,
+            TMPDIR: process.env.TMPDIR,
+            XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+        },
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+    });
 }
 
 // Launch Chrome directly with its normal sandbox and automation settings.
@@ -48,22 +68,7 @@ function realClient(id: string, root: string) {
                 };
             }
         ).options.puppeteer;
-        const { launch } = await import("puppeteer");
-        browser = await launch({
-            headless: true,
-            executablePath: process.env.CHROME_PATH || undefined,
-            userDataDir: opts.userDataDir,
-            env: {
-                HOME: process.env.HOME,
-                PATH: process.env.PATH,
-                LANG: process.env.LANG,
-                TMPDIR: process.env.TMPDIR,
-                XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
-            },
-            handleSIGINT: false,
-            handleSIGTERM: false,
-            handleSIGHUP: false,
-        });
+        browser = await launchBrowser(opts.userDataDir);
         if (closed) {
             await browser.close();
             throw new Fault(409);
@@ -71,13 +76,14 @@ function realClient(id: string, root: string) {
         opts.browserWSEndpoint = browser.wsEndpoint();
     };
     const destroy = client.destroy.bind(client);
-    client.destroy = async () => {
+    // A QR retry limit can trigger both the disconnected event and library teardown.
+    // Only one close operation may own the profile at a time.
+    let closing: Promise<void> | undefined;
+    client.destroy = () => {
         closed = true;
-        try {
-            await destroy();
-        } finally {
+        return closing ??= destroy().finally(async () => {
             if (browser?.connected) await browser.close();
-        }
+        });
     };
     return client;
 }
@@ -87,6 +93,7 @@ export class Session {
     phone: string | null = null;
     private delivery: Delivery;
     private qr?: string;
+    private failure?: string;
     private expiry = 0;
     private sequence = 0;
     private live = true;
@@ -106,16 +113,18 @@ export class Session {
             if (this.live && message.fromMe)
                 this.delivery.ack(message.id._serialized, ack);
         });
-        this.watch = setTimeout(() => this.fail("failed"), 120000);
+        this.watch = setTimeout(() => this.fail("failed", "timeout"), 120000);
         this.watch.unref();
         c.on("qr", (value) => {
             if (!this.live) return;
             this.clear();
             this.phase = "waiting_qr";
-            this.watch = setTimeout(() => this.fail("failed"), 75000);
-            this.watch.unref();
             const n = ++this.sequence;
-            this.expiry = Date.now() + (n === 1 ? 58000 : 19000);
+            const ttl = n === 1 ? 58000 : 19000;
+            this.expiry = Date.now() + ttl;
+            // Allow a delayed rotation, but don't leave an expired QR polling for a minute.
+            this.watch = setTimeout(() => this.fail("failed", "qr_timeout"), ttl + 10000);
+            this.watch.unref();
             QRCode.toDataURL(value, { width: 352, margin: 4 })
                 .then((img) => {
                     if (
@@ -125,13 +134,13 @@ export class Session {
                     )
                         this.qr = img;
                 })
-                .catch(() => this.fail("failed"));
+                .catch(() => this.fail("failed", "qr_encoding"));
         });
         c.on("authenticated", () => {
             if (!this.live) return;
             this.clear();
             this.phase = "authenticated";
-            this.watch = setTimeout(() => this.fail("failed"), 120000);
+            this.watch = setTimeout(() => this.fail("failed", "timeout"), 120000);
             this.watch.unref();
         });
         c.on("ready", () => {
@@ -145,9 +154,13 @@ export class Session {
             this.phase = "connected";
             c.pupBrowser?.once("disconnected", () => this.fail("disconnected"));
         });
-        c.on("auth_failure", () => this.fail("failed"));
+        c.on("auth_failure", () => this.fail("failed", "auth_failure"));
         c.on("disconnected", (reason) => {
             if (!this.live) return;
+            if (String(reason) === "Max qrcode retries reached") {
+                this.fail("failed", "qr_timeout");
+                return;
+            }
             this.fail("disconnected");
             if (reason === "LOGOUT") {
                 this.closing = this.closing!.then(() =>
@@ -161,8 +174,12 @@ export class Session {
                 });
             }
         });
-        this.startup = c.initialize().catch(() => {
-            this.fail("failed");
+        this.startup = c.initialize().catch((error) => {
+            if (!this.live) return;
+            const reason = error instanceof Error && error.name === "TimeoutError"
+                ? "timeout" : "browser_initialization_failed";
+            logFailure(reason, error);
+            this.fail("failed", reason);
         });
     }
     private clear() {
@@ -170,9 +187,10 @@ export class Session {
         this.qr = undefined;
         this.expiry = 0;
     }
-    private fail(phase: Phase) {
+    private fail(phase: Phase, reason?: string) {
         if (!this.live) return;
         this.phase = phase;
+        this.failure = reason;
         this.live = false;
         this.clear();
         this.phone = null;
@@ -183,6 +201,7 @@ export class Session {
         if (!ttl) this.qr = undefined;
         return {
             status: this.phase,
+            failure: this.failure,
             phone: this.phone,
             ...(show ? { qr: this.qr ?? null, expiresIn: ttl } : {}),
         };
@@ -334,7 +353,7 @@ export class Sessions {
         if (!uuid.test(id)) throw new Fault(400);
         if (this.busy.has(id)) throw new Fault(409);
         const session = this.sessions.get(id);
-        if (!session) throw new Fault(404);
+        if (!session) throw new Fault(404, "session_not_found");
         if (session.owner !== owner) throw new Fault(403);
         return session;
     }
@@ -346,6 +365,9 @@ export class Sessions {
         if (fs.existsSync(this.marker(id))) {
             if (fs.readFileSync(this.marker(id), "utf8") !== owner)
                 throw new Fault(403);
+        } else if (fs.existsSync(join(this.root, "session-" + id))) {
+            // Never assign a pre-existing Chrome profile to an unverified owner.
+            throw new Fault(409, "unowned_profile");
         } else
             fs.writeFileSync(this.marker(id), owner, {
                 mode: 0o600,
